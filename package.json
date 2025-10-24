@@ -1,0 +1,15 @@
+{
+  "name": "oa-coder-pro",
+  "version": "1.0.0",
+  "description": "AI-powered screenshot assistant",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev"
+  },
+  "dependencies": {
+    "electron": "^22.0.0",
+    "screenshot-desktop": "^1.12.7",
+    "openai": "^4.0.0"
+  }
+}

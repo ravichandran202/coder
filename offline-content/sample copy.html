@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>About This Offline App</title>
+    <style>
+        /* --- General Page Styles --- */
+        body {
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f9f9f9;
+            color: #595858;
+            padding: 40px;
+            margin: 0;
+        }
+
+        h1, h2 {
+            color: #676666;
+        }
+
+        p {
+            line-height: 1.6;
+        }
+
+        .note {
+            background: #343333;
+            border-left: 5px solid #0078d7;
+            padding: 15px 20px;
+            margin: 25px 0;
+            border-radius: 4px;
+        }
+
+        /* --- Code Block Styles --- */
+        pre {
+            background-color: #1e1e1e;
+            color: #dcdcdc;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: "Fira Code", Consolas, monospace;
+            font-size: 14px;
+        }
+
+        code {
+            color: #9cdcfe;
+        }
+
+        /* --- Syntax Highlighting --- */
+        .keyword { color: #569cd6; }
+        .function { color: #dcdcaa; }
+        .string { color: #ce9178; }
+        .comment { color: #6a9955; font-style: italic; }
+    </style>
+</head>
+<body>
+    <h1>About This Offline App</h1>
+    <p>
+        This page demonstrates how offline content can be displayed when the internet connection is unavailable.
+    </p>
+    <p>
+        You can include custom HTML, CSS, and JavaScript to make your offline pages more informative and interactive.
+    </p>
+
+    <div class="note">
+        <strong>Tip:</strong> You can modify the <code>offline-content</code> folder to include multiple HTML files, images, or scripts for offline viewing.
+    </div>
+
+    <h2>Example Code Snippet</h2>
+    <pre><code><span class="comment">// Display a message in the console</span>
+<span class="keyword">function</span> <span class="function">showMessage</span>() {
+    console.log(<span class="string">"You are viewing this page offline!"</span>);
+}
+
+<span class="function">showMessage</span>();</code></pre>
+</body>
+</html>

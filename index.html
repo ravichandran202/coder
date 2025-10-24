@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>OA Coder</title>
+  <style>
+    html {
+      width: 100%;
+      height: 100%;
+      background: none;
+    }
+    
+    body {
+      margin: 0; 
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: none;
+      font-family: Arial, sans-serif;
+      overflow: hidden;
+      position: relative;
+    }
+    
+    /* Improved instruction banner */
+    #instruction-banner {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.85);
+      color: #fff;
+      padding: 8px 15px;
+      font-size: 14px;
+      border-radius: 0 0 8px 8px;
+      z-index: 9999;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+      transition: opacity 0.3s ease;
+      user-select: none;
+    }
+    
+    #response-overlay {
+      position: fixed;
+      top: 0; 
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.85);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.3s ease, visibility 0.3s;
+      z-index: 9998;
+      backdrop-filter: blur(3px);
+    }
+    
+    #response-overlay.visible {
+      opacity: 1;
+      visibility: visible;
+    }
+    
+    #response-box {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 90%;
+      max-width: 900px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: rgba(25,25,25,0.95);
+      color: #fff;
+      padding: 25px;
+      box-sizing: border-box;
+      font-size: 15px;
+      line-height: 1.5;
+      border-radius: 8px;
+      box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+    }
+    
+    #response-box::-webkit-scrollbar {
+      width: 8px;
+    }
+    
+    #response-box::-webkit-scrollbar-track {
+      background: rgba(0,0,0,0.1);
+      border-radius: 4px;
+    }
+    
+    #response-box::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.3);
+      border-radius: 4px;
+    }
+    
+    pre {
+      background: rgba(40,40,40,0.95);
+      color: #f0f0f0;
+      padding: 15px;
+      border-radius: 6px;
+      white-space: pre;
+      overflow-x: auto;
+      margin: 1em 0;
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    
+    code {
+      font-family: 'Fira Code', Consolas, 'Courier New', monospace;
+      background: rgba(60,60,60,0.95);
+      color: #fff;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    
+    #response-box p {
+      margin: 0 0 10px 0;
+    }
+    
+    #response-box p:last-child {
+      margin-bottom: 0;
+    }
+    
+    .error-message {
+      color: #ff4444;
+      background: rgba(255,68,68,0.1);
+      padding: 15px;
+      border-radius: 6px;
+      border-left: 4px solid #ff4444;
+      margin: 10px 0;
+    }
+
+    /* New panels */
+    #panels-container {
+      position: fixed;
+      top: 50px;
+      left: 0;
+      width: 100%;
+      height: calc(100% - 50px);
+      display: none;
+      z-index: 9997;
+    }
+    
+    #panels-container.visible {
+      display: flex;
+    }
+    
+    .panel {
+      flex: 1;
+      height: 100%;
+      background: rgba(30,30,30,0.98);
+      border-right: 1px solid rgba(255,255,255,0.1);
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .panel:last-child {
+      border-right: none;
+    }
+    
+    .panel-header {
+      background: rgba(0,0,0,0.8);
+      color: #fff;
+      padding: 10px 15px;
+      font-size: 14px;
+      font-weight: bold;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    
+    .panel-content {
+      flex: 1;
+      overflow: hidden;
+    }
+    
+    /* Webview Panel */
+    #webview-container {
+      width: 100%;
+      height: 100%;
+    }
+    
+    #webview-controls {
+      display: flex;
+      gap: 5px;
+      padding: 10px;
+      background: rgba(0,0,0,0.6);
+    }
+    
+    .webview-btn {
+      padding: 5px 10px;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    
+    .webview-btn:hover {
+      background: rgba(255,255,255,0.2);
+    }
+    
+    /* Files Panel */
+    #files-search {
+      width: 100%;
+      padding: 10px;
+      box-sizing: border-box;
+      background: rgba(0,0,0,0.6);
+      color: #fff;
+      border: none;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    
+    #files-list {
+      height: calc(100% - 41px);
+      overflow-y: auto;
+      background: rgba(20,20,20,0.95);
+    }
+    
+    .file-item {
+      padding: 10px 15px;
+      color: #fff;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    
+    .file-item:hover {
+      background: rgba(255,255,255,0.1);
+    }
+    
+    .file-item.active {
+      background: rgba(100,149,237,0.3);
+    }
+    
+    .file-content {
+      padding: 20px;
+      color: #fff;
+      height: calc(100% - 40px);
+      overflow-y: auto;
+      background: rgba(25,25,25,0.95);
+    }
+    
+    .file-content img {
+      max-width: 100%;
+      height: auto;
+    }
+    
+    .file-content pre {
+      background: rgba(40,40,40,0.95);
+      padding: 15px;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+    
+    .hidden {
+      display: none;
+    }
+
+    /* New layout control styles */
+    .layout-controls {
+      position: fixed;
+      bottom: 10px;
+      right: 10px;
+      z-index: 10000;
+      background: rgba(0,0,0,0.8);
+      padding: 8px;
+      border-radius: 6px;
+      display: flex;
+      gap: 5px;
+    }
+    
+    .layout-btn {
+      padding: 5px 8px;
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 11px;
+    }
+    
+    .layout-btn:hover {
+      background: rgba(255,255,255,0.2);
+    }
+
+    /* Panel layout classes */
+    .layout-full-webview #webview-panel {
+      flex: 1 !important;
+    }
+    
+    .layout-full-webview #files-panel,
+    .layout-full-webview #content-panel {
+      display: none !important;
+    }
+    
+    .layout-search-content #files-panel {
+      flex: 0.25 !important;
+    }
+    
+    .layout-search-content #content-panel {
+      flex: 0.75 !important;
+    }
+    
+    .layout-search-content #webview-panel {
+      display: none !important;
+    }
+    
+    .layout-move-left .panel:not(:first-child) {
+      order: -1;
+    }
+    
+    .layout-move-right .panel:not(:last-child) {
+      order: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="instruction-banner"></div>
+  <div id="response-overlay">
+    <div id="response-box"></div>
+  </div>
+
+  <!-- Layout Controls -->
+  <div class="layout-controls">
+    <button class="layout-btn" onclick="setLayout('full-webview')" title="Full Webview (Ctrl+Shift+1)">Web</button>
+    <button class="layout-btn" onclick="setLayout('search-content')" title="Search + Content (Ctrl+Shift+2)">Search</button>
+    <button class="layout-btn" onclick="moveSection('left')" title="Move Section Left (Shift+Cmd+<)">←</button>
+    <button class="layout-btn" onclick="moveSection('right')" title="Move Section Right (Shift+Cmd+>)">→</button>
+  </div>
+
+  <!-- New Panels -->
+  <div id="panels-container">
+    <div id="webview-panel" class="panel">
+      <div class="panel-header">
+        AI Services
+        <button class="webview-btn" onclick="refreshWebview()" style="float: right; margin-left: 5px;">Refresh</button>
+        <button class="webview-btn" onclick="backWebview()" style="float: right; margin-left: 5px;">Back</button>
+      </div>
+      <div id="webview-controls">
+        <button class="webview-btn" onclick="loadWebview('https://chat.openai.com')">OpenAI</button>
+        <button class="webview-btn" onclick="loadWebview('https://chat.deepseek.com')">DeepSeek</button>
+        <button class="webview-btn" onclick="loadWebview('https://gemini.google.com')">Google AI</button>
+        <button class="webview-btn" onclick="loadWebview('https://claude.ai')">Claude</button>
+      </div>
+      <div class="panel-content">
+        <webview id="webview-container" src="about:blank" style="width: 100%; height: 100%"></webview>
+      </div>
+    </div>
+    
+    <div id="files-panel" class="panel">
+      <div class="panel-header">Local Files</div>
+      <input type="text" id="files-search" placeholder="Search files...">
+      <div id="files-list"></div>
+    </div>
+    
+    <div id="content-panel" class="panel">
+      <div class="panel-header">File Content</div>
+      <div id="file-content" class="file-content">
+        Select a file to view its content
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js"></script>
+  <script>
+    const { ipcRenderer } = require('electron');
+    
+    marked.setOptions({
+      sanitize: true,
+      breaks: true,
+      gfm: true
+    });
+    
+    let localFiles = [];
+    let fuse = null;
+    let currentLayout = 'default';
+    
+    const showOverlay = () => {
+      const overlay = document.getElementById('response-overlay');
+      overlay.classList.add('visible');
+    };
+    
+    const hideOverlay = () => {
+      const overlay = document.getElementById('response-overlay');
+      overlay.classList.remove('visible');
+    };
+    
+    const updateBanner = (text, show = true) => {
+      const banner = document.getElementById('instruction-banner');
+      banner.style.opacity = show ? '1' : '0';
+      if (text) banner.textContent = text;
+    };
+    
+    // Layout management functions
+    const setLayout = (layout) => {
+      const panelsContainer = document.getElementById('panels-container');
+      
+      // Remove all layout classes
+      panelsContainer.classList.remove('layout-full-webview', 'layout-search-content', 'layout-move-left', 'layout-move-right');
+      
+      // Apply new layout
+      if (layout === 'full-webview') {
+        panelsContainer.classList.add('layout-full-webview');
+        currentLayout = 'full-webview';
+      } else if (layout === 'search-content') {
+        panelsContainer.classList.add('layout-search-content');
+        currentLayout = 'search-content';
+      }
+      
+      console.log(`Layout set to: ${layout}`);
+    };
+    
+    const moveSection = (direction) => {
+      const panelsContainer = document.getElementById('panels-container');
+      
+      // Remove move classes
+      panelsContainer.classList.remove('layout-move-left', 'layout-move-right');
+      
+      // Apply movement
+      if (direction === 'left') {
+        panelsContainer.classList.add('layout-move-left');
+      } else if (direction === 'right') {
+        panelsContainer.classList.add('layout-move-right');
+      }
+      
+      console.log(`Moving sections ${direction}`);
+    };
+    
+    // Webview functions
+    const loadWebview = (url) => {
+      const webview = document.getElementById('webview-container');
+      webview.src = url;
+    };
+    
+    const backWebview = () => {
+      const webview = document.getElementById('webview-container');
+      if (webview.canGoBack()) {
+        webview.goBack();
+      }
+    };
+    
+    const refreshWebview = () => {
+      const webview = document.getElementById('webview-container');
+      webview.reload();
+    };
+    
+    // Files functions
+    const loadLocalFiles = async () => {
+      try {
+        localFiles = await ipcRenderer.invoke('get-local-files');
+        fuse = new Fuse(localFiles, {
+          keys: ['name'],
+          threshold: 0.3
+        });
+        renderFilesList(localFiles);
+      } catch (error) {
+        console.error('Error loading files:', error);
+      }
+    };
+    
+    const renderFilesList = (files) => {
+      const filesList = document.getElementById('files-list');
+      filesList.innerHTML = '';
+      
+      files.forEach(file => {
+        const fileItem = document.createElement('div');
+        fileItem.className = 'file-item';
+        fileItem.textContent = file.name;
+        fileItem.onclick = () => loadFileContent(file.path);
+        filesList.appendChild(fileItem);
+      });
+    };
+    
+    const searchFiles = (query) => {
+      if (!query.trim()) {
+        renderFilesList(localFiles);
+        return;
+      }
+      
+      const results = fuse.search(query);
+      renderFilesList(results.map(result => result.item));
+    };
+    
+    const loadFileContent = async (filePath) => {
+      try {
+        const content = await ipcRenderer.invoke('read-file-content', filePath);
+        const fileContent = document.getElementById('file-content');
+        
+        // Basic content type detection
+        if (filePath.match(/\.(html|htm)$/i)) {
+          fileContent.innerHTML = content;
+        } else if (filePath.match(/\.(png|jpg|jpeg|gif|webp)$/i)) {
+          fileContent.innerHTML = `<img src="file://${filePath}" alt="${filePath}">`;
+        } else if (filePath.match(/\.(js|css|py|java|c|cpp|rs|go|ts|json)$/i)) {
+          fileContent.innerHTML = `<pre><code>${escapeHtml(content)}</code></pre>`;
+        } else {
+          fileContent.innerHTML = `<pre>${escapeHtml(content)}</pre>`;
+        }
+      } catch (error) {
+        document.getElementById('file-content').innerHTML = 
+          `<div class="error-message">Error loading file: ${error.message}</div>`;
+      }
+    };
+    
+    const escapeHtml = (text) => {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    };
+    
+    const togglePanels = () => {
+      const panels = document.getElementById('panels-container');
+      panels.classList.toggle('visible');
+      
+      if (panels.classList.contains('visible')) {
+        loadLocalFiles();
+        // Reset to default layout when showing panels
+        panels.classList.remove('layout-full-webview', 'layout-search-content', 'layout-move-left', 'layout-move-right');
+        currentLayout = 'default';
+      }
+    };
+    
+    const handlers = {
+      'analysis-result': (event, result) => {
+        showOverlay();
+        document.getElementById('response-box').innerHTML = marked.parse(result);
+        updateBanner("Ctrl+Shift+R: Repeat process | Ctrl+Shift+W: Hide Window | Ctrl+Shift+W: Close");
+      },
+      
+      'error': (event, error) => {
+        showOverlay();
+        document.getElementById('response-box').innerHTML = 
+          `<div class="error-message">
+            <strong>Error:</strong> ${error}
+            <br><small>Press Ctrl+Shift+R to try again</small>
+          </div>`;
+      },
+      
+      'update-instruction': (event, instruction) => {
+        updateBanner(instruction, true);
+      },
+      
+      'hide-instruction': () => {
+        updateBanner('', false);
+      },
+
+      'hide-app': () => {
+        updateBanner('', false);
+        hideOverlay();
+        document.getElementById('panels-container').classList.remove('visible');
+      },
+
+      'show-app': () => {
+        updateBanner('', true);
+        showOverlay();
+      },
+      
+      'clear-result': () => {
+        document.getElementById('response-box').innerHTML = "";
+        hideOverlay();
+      },
+      
+      'toggle-panels': () => {
+        togglePanels();
+      },
+
+      // New layout handlers
+      'set-layout-full-webview': () => {
+        setLayout('full-webview');
+      },
+
+      'set-layout-search-content': () => {
+        setLayout('search-content');
+      },
+
+      'move-section-left': () => {
+        moveSection('left');
+      },
+
+      'move-section-right': () => {
+        moveSection('right');
+      }
+    };
+    
+    Object.entries(handlers).forEach(([channel, handler]) => {
+      ipcRenderer.on(channel, handler);
+    });
+    
+    // Event listeners
+    document.getElementById('files-search').addEventListener('input', (e) => {
+      searchFiles(e.target.value);
+    });
+    
+    // Keyboard shortcuts for layout management
+    document.addEventListener('keydown', (e) => {
+      // Only handle shortcuts when panels are visible
+      if (!document.getElementById('panels-container').classList.contains('visible')) {
+        return;
+      }
+
+      // Ctrl+Shift+1: Full webview layout
+      if (e.ctrlKey && e.shiftKey && e.key === '1') {
+        e.preventDefault();
+        setLayout('full-webview');
+      }
+      
+      // Ctrl+Shift+2: Search + Content layout (25% + 75%)
+      if (e.ctrlKey && e.shiftKey && e.key === '2') {
+        e.preventDefault();
+        setLayout('search-content');
+      }
+      
+      // Shift+Cmd+< or Shift+Ctrl+<: Move section left
+      if ((e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === '<') || 
+          (e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === ',') ) {
+        e.preventDefault();
+        moveSection('left');
+      }
+      
+      // Shift+Cmd+> or Shift+Ctrl+>: Move section right
+      if ((e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === '>') || 
+          (e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === '.') ) {
+        e.preventDefault();
+        moveSection('right');
+      }
+    });
+    
+    window.addEventListener('unload', () => {
+      Object.keys(handlers).forEach(channel => {
+        ipcRenderer.removeAllListeners(channel);
+      });
+    });
+    
+    updateBanner("Ctrl+Shift+S: Screenshot | Ctrl+Shift+A: Multi-mode | Ctrl+Shift+W: Hide Window | Ctrl+Shift+Q: Close | Ctrl+Shift+P: Panels | Ctrl+Shift+1/2: Layouts | Shift+Cmd+</>: Move");
+  </script>
+</body>
+</html>
