@@ -261,10 +261,9 @@ function createWindow() {
   });
      
   // Ctrl+Shift+Q => Quit the application
-  globalShortcut.register('CommandOrControl+Shift+Q', () => {
-    console.log("Quitting application...");
-    app.quit();
-  });
+  // globalShortcut.register('CommandOrControl+Shift+I+1', () => {
+  //   navigator.clipboard.writeText("Hello This is sample text p1 s s s s \nhello")
+  // });
   
   // Ctrl+Shift+P => Toggle panels (new feature)
   globalShortcut.register('CommandOrControl+Shift+P', () => {
@@ -287,31 +286,62 @@ function createWindow() {
     }
   });
 
-  // Shift+Cmd+< or Shift+Ctrl+< => Move section left
-  globalShortcut.register('Shift+Command+<', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('move-section-left');
-    }
-  });
+  // Replace your current global shortcut handlers with these:
 
-  globalShortcut.register('Shift+Control+<', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('move-section-left');
-    }
-  });
+globalShortcut.register('Shift+Control+<', () => {
+  if (mainWindow) {
+    // Get current window bounds
+    const bounds = mainWindow.getBounds();
+    
+    // Move window left by 100 pixels
+    mainWindow.setBounds({
+      x: bounds.x - 100,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height
+    });
+  }
+});
 
-  // Shift+Cmd+> or Shift+Ctrl+> => Move section right  
-  globalShortcut.register('Shift+Command+>', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('move-section-right');
-    }
-  });
+globalShortcut.register('Shift+Control+>', () => {
+  if (mainWindow) {
+    // Get current window bounds
+    const bounds = mainWindow.getBounds();
+    
+    // Move window right by 100 pixels
+    mainWindow.setBounds({
+      x: bounds.x + 100,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height
+    });
+  }
+});
 
-  globalShortcut.register('Shift+Control+>', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('move-section-right');
-    }
-  });
+// For macOS Command key
+globalShortcut.register('Shift+Command+<', () => {
+  if (mainWindow) {
+    const bounds = mainWindow.getBounds();
+    mainWindow.setBounds({
+      x: bounds.x - 100,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height
+    });
+  }
+});
+
+globalShortcut.register('Shift+Command+>', () => {
+  if (mainWindow) {
+    const bounds = mainWindow.getBounds();
+    mainWindow.setBounds({
+      x: bounds.x + 100,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height
+    });
+  }
+});
 }
 
 app.whenReady().then(createWindow);
@@ -326,5 +356,45 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
+  }
+});
+
+
+ipcMain.handle('copy-image-to-clipboard', async (event, dataUrl) => {
+  try {
+    const { nativeImage, clipboard } = require('electron');
+    const image = nativeImage.createFromDataURL(dataUrl);
+    clipboard.writeImage(image);
+    return true;
+  } catch (error) {
+    console.error('Clipboard copy error:', error);
+    throw error;
+  }
+});
+
+// Add this IPC handler in your main process
+ipcMain.handle('take-screenshot', async () => {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: 1920, height: 1080 } // Adjust as needed
+    });
+
+    if (sources && sources.length > 0) {
+      // Get the primary display
+      const primarySource = sources.find(source => source.name === 'Entire screen' || source.name === 'Screen 1') || sources[0];
+      
+      if (primarySource && primarySource.thumbnail) {
+        // Convert the thumbnail to PNG and copy to clipboard
+        const image = nativeImage.createFromDataURL(primarySource.thumbnail.toDataURL());
+        clipboard.writeImage(image);
+        return true;
+      }
+    }
+    
+    throw new Error('No screen source found');
+  } catch (error) {
+    console.error('Error taking screenshot:', error);
+    throw error;
   }
 });
