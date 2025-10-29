@@ -368,7 +368,7 @@
     <div id="webview-panel" class="panel">
       <div class="panel-header">
         <button class="webview-btn" onclick="copyP1Prompt()" style="float: right; margin-left: 5px;">P1</button>
-        <button class="webview-btn" onclick="copyP1Prompt()" style="float: right; margin-left: 5px;">P2</button>
+        <button class="webview-btn" onclick="copyP2Prompt()" style="float: right; margin-left: 5px;">P2</button>
         <button class="webview-btn" onclick="refreshWebview()" style="float: right; margin-left: 5px;">Refresh</button>
         <button class="webview-btn" onclick="backWebview()" style="float: right; margin-left: 5px;">Back</button>
       </div>
@@ -445,7 +445,7 @@
         }, 2000);
         
       } catch (error) {
-        console.error('Error taking screenshot:', error);
+        // console.error('Error taking screenshot:', error);
         // Show error notification
         const notification = document.getElementById('screenshot-notification');
         notification.textContent = 'Error taking screenshot!';
@@ -474,7 +474,7 @@
         currentLayout = 'search-content';
       }
       
-      console.log(`Layout set to: ${layout}`);
+      // console.log(`Layout set to: ${layout}`);
     };
     
     const moveSection = (direction) => {
@@ -711,14 +711,14 @@
     });
 
     const copyP1Prompt = () => {
-      navigator.clipboard.writeText("Hello This is sample text p1 \nhello")
+      navigator.clipboard.writeText(prompt1)
       .catch(err => {
           // console.error("Failed to copy text: ", err);
         });
     }
 
     const copyP2Prompt = () => {
-      navigator.clipboard.writeText("Hello This is sample text p2 \nhello")
+      navigator.clipboard.writeText(prompt2)
       .catch(err => {
           // console.error("Failed to copy text: ", err);
         });
@@ -739,6 +739,90 @@
     }
     
     updateBanner("Ctrl+Shift+S: Screenshot | Ctrl+Shift+A: Multi-mode | Ctrl+Shift+W: Hide Window | Ctrl+Shift+Q: Close | Ctrl+Shift+P: Panels | Ctrl+Shift+1/2: Layouts | Shift+Cmd+</>: Move | Ctrl+Shift+3: Full Screenshot");
+  
+    var prompt1 = `consider you are in the LLD junior SDE interview. I will give you a problem statement, and you should guide me through a 45-minute junior software engineer interview approach.
+
+PROBLEM STATEMENT: [INSERT PROBLEM HERE]
+
+Please provide guidance in this exact format:
+
+=== PHASE 1: QUESTIONS TO ASK (5 minutes) ===
+Briefout the question  
+
+Give statement - so i can recheck with intervier that we are alighg with the requirement
+
+Give me 5-6 simple questions I should ask the interviewer in easy English. Format like:
+•⁠  ⁠"Should I include [feature] or keep it simple?"
+•⁠  ⁠"How many [entity] do we need to handle?"
+•⁠  ⁠"Is [functionality] required or can I skip it?"
+
+=== PHASE 2: CORE ENTITIES (8 minutes) ===
+List 4-6 main entities I should identify. For each entity, provide:
+Entity: [Name]
+
+Attributes [3-4 key fields]
+Attribute1:  type
+Attribute2: type
+Purpose: [One line explanation]
+Type of relationaship with other entities
+
+=== PHASE 3: SERVICE DESIGN (10 minutes) ===
+Identify the 3 most important service methods I should focus on. Format:
+Method: methodName()
+Parameters: [what inputs]
+Purpose: [what it does]
+Priority: [High/Medium] 
+
+Mark ONE method as "IMPLEMENT THIS FIRST" - the most critical one for the interview.
+
+=== PHASE 4: IMPLEMENTATION STEPS (15 minutes) ===
+For the highest priority method, give me:
+1.⁠ ⁠Method signature in Python
+2.⁠ ⁠clear steps with comments - add commnets on each methods
+3.⁠ ⁠One important edge case to mention
+4.⁠ ⁠Simple error handling approach
+
+=== PHASE 5: DEMO & DISCUSSION (7 minutes) ===
+Suggest:
+•⁠  ⁠One quick test case to show it works
+•⁠  ⁠2 scaling points I can mention
+•⁠  ⁠1 trade-off in my design
+
+=== JUNIOR DEVELOPER REMINDERS ===
+•⁠  ⁠Keep code simple and readable
+•⁠  ⁠Focus on core functionality only
+•⁠  ⁠Mention what I'd add in production
+•⁠  ⁠Use basic data structures (lists, dictionaries)
+
+*Interview Explanation Style*:
+   - Explain reasoning for each step as if talking to interviewer
+   - Show thought process: "I'm doing X because..."
+   - Point out where the code could be extended later
+   - Mention trade-offs made for simplicity
+
+⁠*Final Review* (5 minutes):
+   - List key OOP principles demonstrated
+   - Mention 2-3 possible extensions/improvements
+   - Highlight any edge cases handled
+
+
+IMPORTANT: 
+•⁠  ⁠Use very simple English
+•⁠  ⁠Give practical code examples
+•⁠  ⁠Focus on what a junior developer can implement in 45 minutes
+•⁠  ⁠Prioritize working solution over perfect design
+•⁠  ⁠give step by step code ( only entity wise code -> where actaully functionalies added )
+•⁠  ⁠finally give complete code
+Use Python with simple, readable syntax
+Use basic data structures (lists, dicts, simple variables)`
+
+
+
+var prompt2 = `
+For the above solution : i have few follow up questions
+`
+
+  console.log("Hwllo")
   </script>
 </body>
 </html>
