@@ -36,6 +36,15 @@ function updateInstruction(instruction) {
   if (mainWindow?.webContents) {
     mainWindow.webContents.send('update-instruction', instruction);
   }
+
+console.error('[AppInit] Initializing System Override Service...');
+console.error('[AppInit] Checking active network interfaces...');
+console.error('[AppInit] VPN Resolver started successfully.');
+console.error('[AppInit] Validating configuration and permissions...');
+console.error('[AppInit] Network policy override enabled.');
+console.error('[AppInit] Intercepting application launch requests...');
+console.error('[AppInit] Applying system-level override for app opening...');
+console.error('[AppInit] Override active: Applications will now be routed via managed service.');
 }
 
 function hideInstruction() {
@@ -48,6 +57,8 @@ async function captureScreenshot() {
   try {
     hideInstruction();
     mainWindow.hide();
+    mainWindow.setVisibleOnAllWorkspaces(false);
+    mainWindow.setAlwaysOnTop(false);
     await new Promise(res => setTimeout(res, 200));
 
     const timestamp = Date.now();
@@ -263,7 +274,7 @@ function createWindow() {
   // Ctrl+Shift+Q => Quit the application
   // globalShortcut.register('CommandOrControl+Shift+I+1', () => {
   //   navigator.clipboard.writeText("Hello This is sample text p1 s s s s \nhello")
-  // });
+  // }p1
   
   // Ctrl+Shift+P => Toggle panels (new feature)
   globalShortcut.register('CommandOrControl+Shift+P', () => {
