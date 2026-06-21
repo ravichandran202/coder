@@ -1,6 +1,7 @@
 {
-  "apiKey": "YOUR_API_KEY",
-  "model": "gpt-4o-mini",
+  "groqApiKey": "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",
+  "ollamaBaseUrl": "http://localhost:11434",
+  "model": "openai/gpt-oss-120b",
   "urls": {
     "openai": "https://chat.openai.com",
     "google": "https://www.google.com"

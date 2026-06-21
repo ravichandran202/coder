@@ -1,9 +1,154 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, desktopCapturer, nativeImage, clipboard, systemPreferences } = require('electron');
 const path = require('path');
 const screenshot = require('screenshot-desktop');
 const fs = require('fs').promises;
 const fsSync = require('fs');
-const { OpenAI } = require('openai');
+const http = require('http');
+const https = require('https');
+const nodeFetch = require('node-fetch');
+const FormData = require('form-data');
+const { ReadableStream } = require('stream/web'); // Node 16 provides this, but not globally
+
+// Polyfill global fetch and Headers for @xenova/transformers (Node 16 / Electron 22 lacks them)
+if (!global.fetch) {
+  global.fetch = nodeFetch;
+  global.Headers = nodeFetch.Headers;
+  global.Request = nodeFetch.Request;
+  global.Response = nodeFetch.Response;
+}
+if (!global.ReadableStream) {
+  global.ReadableStream = ReadableStream;
+}
+
+// Simple fetch-like helper using Node built-in http/https (works in all Electron versions)
+function httpPost(url, body, customHeaders = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const postData = JSON.stringify(body);
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(postData),
+      ...customHeaders
+    };
+
+    const req = transport.request(parsed, {
+      method: 'POST',
+      headers: headers,
+    }, (res) => {
+      let data = '';
+      res.on('data', chunk => data += chunk);
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          try { resolve(JSON.parse(data)); }
+          catch (e) { reject(new Error(`Invalid JSON from API: ${data.slice(0, 200)}`)); }
+        } else {
+          reject(new Error(`API request failed (${res.statusCode}): ${data}`));
+        }
+      });
+    });
+
+    req.on('error', reject);
+    req.write(postData);
+    req.end();
+  });
+}
+
+function httpStream(url, body, customHeaders = {}, onChunk) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const transport = parsed.protocol === 'https:' ? https : http;
+    const postData = JSON.stringify(body);
+
+    const headers = {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(postData),
+      ...customHeaders
+    };
+
+    const req = transport.request(parsed, {
+      method: 'POST',
+      headers: headers,
+    }, (res) => {
+      if (res.statusCode >= 300) {
+        let data = '';
+        res.on('data', chunk => data += chunk);
+        res.on('end', () => reject(new Error(`API request failed (${res.statusCode}): ${data}`)));
+        return;
+      }
+
+      let buffer = '';
+      res.on('data', chunk => {
+        buffer += chunk.toString('utf8');
+        let lines = buffer.split('\n');
+        buffer = lines.pop(); // Keep the incomplete line
+
+        for (let line of lines) {
+          line = line.trim();
+          if (!line) continue;
+          if (line === 'data: [DONE]') continue;
+          
+          if (line.startsWith('data: ')) {
+            try {
+              const parsedLine = JSON.parse(line.slice(6));
+              const content = parsedLine.choices?.[0]?.delta?.content;
+              if (content) onChunk(content);
+            } catch (e) {}
+          } else if (line.startsWith('{')) {
+            try {
+              const parsedLine = JSON.parse(line);
+              const content = parsedLine.message?.content;
+              if (content) onChunk(content);
+            } catch (e) {}
+          }
+        }
+      });
+
+      res.on('end', () => {
+        if (buffer.trim()) {
+          let line = buffer.trim();
+          if (line.startsWith('data: ') && line !== 'data: [DONE]') {
+            try {
+              const parsedLine = JSON.parse(line.slice(6));
+              const content = parsedLine.choices?.[0]?.delta?.content;
+              if (content) onChunk(content);
+            } catch (e) {}
+          } else if (line.startsWith('{')) {
+            try {
+              const parsedLine = JSON.parse(line);
+              const content = parsedLine.message?.content;
+              if (content) onChunk(content);
+            } catch (e) {}
+          }
+        }
+        resolve();
+      });
+      res.on('error', reject);
+    });
+
+    req.on('error', reject);
+    req.write(postData);
+    req.end();
+  });
+}
+
+// ── Single-instance lock ──────────────────────────────────────────────
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+  // Another instance is already running – quit immediately.
+  app.quit();
+} else {
+  // When a second instance is launched, focus the existing window.
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+}
 
 let config;
 try {
@@ -11,26 +156,25 @@ try {
   const configData = fsSync.readFileSync(configPath, 'utf8');
   config = JSON.parse(configData);
   
-  if (!config.apiKey) {
-    throw new Error("API key is missing in config.json");
+  // Set default Ollama base URL if not specified
+  if (!config.ollamaBaseUrl) {
+    config.ollamaBaseUrl = 'http://localhost:11434';
+    console.log('Ollama base URL not specified, using default:', config.ollamaBaseUrl);
   }
   
   // Set default model if not specified
   if (!config.model) {
-    config.model = "gpt-4o-mini";
-    console.log("Model not specified in config, using default:", config.model);
+    config.model = 'openai/gpt-oss-120b';
+    console.log('Model not specified in config, using default:', config.model);
   }
 } catch (err) {
-  console.error("Error reading config:", err);
+  console.error('Error reading config:', err);
   app.quit();
 }
-const openai = new OpenAI({ apiKey: config.apiKey });
 
 let mainWindow;
-let screenshots = [];
-let multiPageMode = false;
 let showWindow = true;
-let stage = 0; // 0 = boot up stage, 1 = multi capture, 2 = AI Answered
+let stage = 0; // 0 = boot up stage, 1 = listening, 2 = AI Answered
 
 function updateInstruction(instruction) {
   if (mainWindow?.webContents) {
@@ -53,7 +197,7 @@ function hideInstruction() {
   }
 }
 
-async function captureScreenshot() {
+async function captureScreenshotToClipboard() {
   try {
     hideInstruction();
     mainWindow.hide();
@@ -65,17 +209,21 @@ async function captureScreenshot() {
     const imagePath = path.join(app.getPath('pictures'), `screenshot_${timestamp}.png`);
     await screenshot({ filename: imagePath });
 
-    const imageBuffer = fsSync.readFileSync(imagePath);
-    const base64Image = imageBuffer.toString('base64');
+    // Copy to clipboard
+    const img = nativeImage.createFromPath(imagePath);
+    clipboard.writeImage(img);
 
     mainWindow.show();
-    return base64Image;
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    mainWindow.webContents.send('screenshot-copied');
   } catch (err) {
     mainWindow.show();
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
     if (mainWindow.webContents) {
       mainWindow.webContents.send('error', err.message);
     }
-    throw err;
   }
 }
 
@@ -84,7 +232,7 @@ function showMainWindow() {
   if (stage == 2)
     mainWindow.webContents.send('show-app');
   else
-    updateInstruction();
+    updateInstruction('Cmd+Shift+S: Screenshot | Cmd+Shift+A: Voice | Cmd+Shift+W: Hide | Cmd+Shift+P: Panels');
   showWindow = true;
 }
 
@@ -94,32 +242,70 @@ function hideMainWindow() {
   showWindow = false;
 }
 
-async function processScreenshots() {
+async function getSystemPrompt() {
   try {
-    // Build message with text + each screenshot
-    const messages = [
-      { type: "text", text: "Can you solve the question for me and give the final answer/code?" }
-    ];
-    for (const img of screenshots) {
-      messages.push({
-        type: "image_url",
-        image_url: { url: `data:image/png;base64,${img}` }
+    const promptPath = path.join(__dirname, 'system-prompt.md');
+    let systemText = await fs.readFile(promptPath, 'utf8');
+    
+    try {
+      const resumePath = path.join(__dirname, 'resume.md');
+      const resumeText = await fs.readFile(resumePath, 'utf8');
+      if (resumeText.trim()) {
+        systemText += '\n\n=== USER RESUME & BACKGROUND ===\n' + resumeText;
+      }
+    } catch (e) {
+      // resume.md doesn't exist yet, which is fine
+    }
+    
+    return systemText;
+  } catch (err) {
+    return null; // Return null if file doesn't exist
+  }
+}
+
+async function processTextPrompt(text) {
+  try {
+    mainWindow.webContents.send('ollama-loading', true);
+
+    const systemText = await getSystemPrompt();
+    const ollamaMessages = systemText
+      ? [
+          { role: 'system', content: systemText },
+          { role: 'user', content: text }
+        ]
+      : [{ role: 'user', content: text }];
+
+    const headers = {
+      'Authorization': `Bearer ${config.groqApiKey}`
+    };
+
+    let resultContent;
+    try {
+      const data = await httpPost(`https://api.groq.com/openai/v1/chat/completions`, {
+        model: config.model || 'openai/gpt-oss-120b',
+        messages: ollamaMessages,
+        temperature: 1,
+        max_completion_tokens: 8192,
+        top_p: 1,
+        reasoning_effort: "medium",
+        stream: false
+      }, headers);
+      resultContent = data.choices?.[0]?.message?.content || 'No response from model.';
+    } catch (err) {
+      console.warn('Groq API request failed, falling back to Ollama:', err.message);
+      const fallbackData = await httpPost(`${config.ollamaBaseUrl || 'http://localhost:11434'}/api/chat`, {
+        model: 'llama3',
+        messages: ollamaMessages,
+        stream: false
       });
+      resultContent = fallbackData.message?.content || 'No response from fallback model.';
     }
 
-    // Make the request
-    const response = await openai.chat.completions.create({
-      model: config.model,
-      messages: [{ role: "user", content: messages }],
-      max_tokens: 5000
-    });
-
-    // Send the text to the renderer
-    mainWindow.webContents.send('analysis-result', response.choices[0].message.content);
+    mainWindow.webContents.send('analysis-result', resultContent);
     stage = 2;
   } catch (err) {
-    console.error("Error in processScreenshots:", err);
-    if (mainWindow.webContents) {
+    console.error('Error in processTextPrompt:', err);
+    if (mainWindow?.webContents) {
       mainWindow.webContents.send('error', err.message);
     }
   }
@@ -127,10 +313,8 @@ async function processScreenshots() {
 
 // Reset everything
 function resetProcess() {
-  screenshots = [];
-  multiPageMode = false;
   mainWindow.webContents.send('clear-result');
-  updateInstruction("Ctrl+Shift+S: Screenshot | Ctrl+Shift+A: Multi-mode | Ctrl+Shift+W: Hide Window | Ctrl+Shift+Q: Close | Ctrl+Shift+P: Panels");
+  updateInstruction("Cmd+Shift+S: Screenshot | Cmd+Shift+A: Voice | Cmd+Shift+W: Hide | Cmd+Shift+P: Panels");
   stage = 0;
 }
 
@@ -197,20 +381,30 @@ function createWindow() {
       nodeIntegration: true,
       contextIsolation: false,
       webviewTag: true,
-      enableRemoteModule: true,
-      transparent: true  // Ensure this is set
+      transparent: true,
+      webSecurity: false  // Allow Speech API to reach Google servers from file:// origin
     },
     frame: false,
-    transparent: true,  // This is crucial for transparency
+    transparent: true,
     alwaysOnTop: true,
     paintWhenInitiallyHidden: true,
     contentProtection: true,
     type: 'toolbar',
-    backgroundColor: '#00000000',  // Fully transparent background
-    show: false,  // Don't show until ready
+    backgroundColor: '#00000000',
+    show: false,
   });
 
   mainWindow.setBackgroundColor('#00000000');
+
+  // Auto-grant microphone permission for speech recognition
+  const { session } = require('electron');
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'media' || permission === 'microphone') {
+      callback(true);
+    } else {
+      callback(true);
+    }
+  });
 
   mainWindow.loadFile('index.html');
   mainWindow.setContentProtection(true);
@@ -221,39 +415,19 @@ function createWindow() {
     mainWindow.show();
   });
 
-  // IPC handlers for local files
-  ipcMain.handle('get-local-files', getLocalFiles);
-  ipcMain.handle('read-file-content', (event, filePath) => readFileContent(filePath));
+  // IPC handlers are registered in registerIpcHandlers() outside createWindow
+  // to prevent duplicate registration on macOS activate.
 
-  // Ctrl+Shift+S => single or final screenshot
+  // Cmd+Shift+S => Screenshot to clipboard only
   globalShortcut.register('CommandOrControl+Shift+S', async () => {
-    try {
-      const img = await captureScreenshot();
-      screenshots.push(img);
-      
-      if (multiPageMode) {
-        updateInstruction("Multi-mode: Added screenshot. Ctrl+Shift+A to add more, Ctrl+Shift+S to finalize");
-      } else {
-        await processScreenshots();
-      }
-    } catch (error) {
-      console.error("Ctrl+Shift+S error:", error);
-    }
+    await captureScreenshotToClipboard();
   });
 
-  // Ctrl+Shift+A => multi-page mode
-  globalShortcut.register('CommandOrControl+Shift+A', async () => {
-    try {
-      if (!multiPageMode) {
-        multiPageMode = true;
-        updateInstruction("Multi-mode: Ctrl+Shift+A to add, Ctrl+Shift+S to finalize");
-      }
-      const img = await captureScreenshot();
-      screenshots.push(img);
-      updateInstruction("Multi-mode: Added screenshot. Ctrl+Shift+A to add more, Ctrl+Shift+S to finalize");
-      stage = 1;
-    } catch (error) {
-      console.error("Ctrl+Shift+A error:", error);
+  // Cmd+Shift+A => Toggle mic recording in renderer
+  globalShortcut.register('CommandOrControl+Shift+A', () => {
+    if (mainWindow?.webContents) {
+      mainWindow.webContents.send('show-tab', 3);
+      mainWindow.webContents.send('toggle-mic');
     }
   });
 
@@ -272,90 +446,187 @@ function createWindow() {
   });
      
   // Ctrl+Shift+Q => Quit the application
-  // globalShortcut.register('CommandOrControl+Shift+I+1', () => {
-  //   navigator.clipboard.writeText("Hello This is sample text p1 s s s s \nhello")
-  // }p1
   
   // Ctrl+Shift+P => Toggle panels (new feature)
   globalShortcut.register('CommandOrControl+Shift+P', () => {
     mainWindow.webContents.send('toggle-panels');
   });
 
-  // NEW SHORTCUTS: Layout management
+  // NEW SHORTCUTS: Tab management
   
-  // Ctrl+Shift+1 => Full webview layout
+  // Ctrl+Shift+1 => Tab 1 (Webview)
   globalShortcut.register('CommandOrControl+Shift+1', () => {
     if (mainWindow?.webContents) {
-      mainWindow.webContents.send('set-layout-full-webview');
+      mainWindow.webContents.send('show-tab', 1);
     }
   });
 
-  // Ctrl+Shift+2 => Search + Content layout (25% + 75%)
+  // Ctrl+Shift+2 => Tab 2 (Files)
   globalShortcut.register('CommandOrControl+Shift+2', () => {
     if (mainWindow?.webContents) {
-      mainWindow.webContents.send('set-layout-search-content');
+      mainWindow.webContents.send('show-tab', 2);
     }
   });
 
-  // Replace your current global shortcut handlers with these:
-
-globalShortcut.register('Shift+Control+<', () => {
-  if (mainWindow) {
-    // Get current window bounds
-    const bounds = mainWindow.getBounds();
-    
-    // Move window left by 100 pixels
-    mainWindow.setBounds({
-      x: bounds.x - 100,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height
-    });
-  }
-});
-
-globalShortcut.register('Shift+Control+>', () => {
-  if (mainWindow) {
-    // Get current window bounds
-    const bounds = mainWindow.getBounds();
-    
-    // Move window right by 100 pixels
-    mainWindow.setBounds({
-      x: bounds.x + 100,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height
-    });
-  }
-});
-
-// For macOS Command key
-globalShortcut.register('Shift+Command+<', () => {
-  if (mainWindow) {
-    const bounds = mainWindow.getBounds();
-    mainWindow.setBounds({
-      x: bounds.x - 100,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height
-    });
-  }
-});
-
-globalShortcut.register('Shift+Command+>', () => {
-  if (mainWindow) {
-    const bounds = mainWindow.getBounds();
-    mainWindow.setBounds({
-      x: bounds.x + 100,
-      y: bounds.y,
-      width: bounds.width,
-      height: bounds.height
-    });
-  }
-});
+  // Ctrl+Shift+3 => Tab 3 (Chat)
+  globalShortcut.register('CommandOrControl+Shift+3', () => {
+    if (mainWindow?.webContents) {
+      mainWindow.webContents.send('show-tab', 3);
+    }
+  });
 }
 
-app.whenReady().then(createWindow);
+// Register IPC handlers once, outside createWindow, to prevent
+// "handler already registered" errors on macOS re-activate.
+function registerIpcHandlers() {
+  ipcMain.handle('get-local-files', getLocalFiles);
+  ipcMain.handle('read-file-content', (event, filePath) => readFileContent(filePath));
+  ipcMain.handle('send-text-to-ollama', async (event, text) => {
+    await processTextPrompt(text);
+  });
+
+  ipcMain.handle('load-chat-history', async () => {
+    try {
+      const historyPath = path.join(__dirname, 'chat-memory.json');
+      const data = await fs.readFile(historyPath, 'utf8');
+      return JSON.parse(data);
+    } catch (err) {
+      return [];
+    }
+  });
+
+  ipcMain.handle('save-chat-history', async (event, history) => {
+    try {
+      const historyPath = path.join(__dirname, 'chat-memory.json');
+      await fs.writeFile(historyPath, JSON.stringify(history, null, 2), 'utf8');
+      return true;
+    } catch (err) {
+      console.error('Failed to save chat history:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('send-chat-to-ollama', async (event, messages) => {
+    try {
+      const headers = {
+        'Authorization': `Bearer ${config.groqApiKey}`
+      };
+      
+      const systemText = await getSystemPrompt();
+      const payloadMessages = systemText 
+        ? [{ role: 'system', content: systemText }, ...messages]
+        : messages;
+      
+      try {
+        let fullResponse = '';
+        await httpStream(`https://api.groq.com/openai/v1/chat/completions`, {
+          model: config.model || 'openai/gpt-oss-120b',
+          messages: payloadMessages,
+          temperature: 1,
+          max_completion_tokens: 8192,
+          top_p: 1,
+          reasoning_effort: "medium",
+          stream: true
+        }, headers, (chunk) => {
+          fullResponse += chunk;
+          event.sender.send('chat-stream-chunk', chunk);
+        });
+        return fullResponse;
+      } catch (err) {
+        console.warn('Groq API request failed, falling back to Ollama:', err.message);
+        event.sender.send('chat-stream-clear');
+        
+        let fullResponse = '';
+        await httpStream(`${config.ollamaBaseUrl || 'http://localhost:11434'}/api/chat`, {
+          model: 'llama3',
+          messages: payloadMessages,
+          stream: true
+        }, {}, (chunk) => {
+          fullResponse += chunk;
+          event.sender.send('chat-stream-chunk', chunk);
+        });
+        return fullResponse || 'No response from fallback model.';
+      }
+    } catch (err) {
+      console.error('Error in send-chat-to-ollama:', err);
+      throw err;
+    }
+  });
+
+  // Transcribe audio using Groq API
+  ipcMain.handle('transcribe-audio', async (event, arrayBufferRaw) => {
+    try {
+      if (!config.groqApiKey || config.groqApiKey === 'YOUR_GROQ_API_KEY_HERE') {
+        throw new Error('Please set your Groq API key in config.json!');
+      }
+
+      const buffer = Buffer.from(arrayBufferRaw);
+      console.log(`Received audio buffer. Size: ${buffer.length} bytes`);
+
+      const form = new FormData();
+      form.append('file', buffer, { filename: 'audio.webm', contentType: 'audio/webm' });
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('response_format', 'json');
+
+      const response = await nodeFetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${config.groqApiKey}`,
+          ...form.getHeaders()
+        },
+        body: form
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Groq API error (${response.status}): ${errText}`);
+      }
+
+      const result = await response.json();
+      console.log('Transcription raw result:', result);
+      
+      let text = result.text || '';
+      
+      // Filter out common Whisper silence hallucinations
+      const lowerText = text.trim().toLowerCase();
+      if (lowerText === 'thank you.' || lowerText === 'thanks for watching.' || lowerText === 'thank you' || lowerText === 'you') {
+        text = '';
+      }
+
+      return text;
+    } catch (err) {
+      console.error('Transcription error:', err);
+      throw err;
+    }
+  });
+}
+
+registerIpcHandlers();
+
+// Only proceed if we got the single-instance lock.
+if (gotTheLock) {
+  app.whenReady().then(async () => {
+    // Request OS-level microphone permission on macOS (otherwise mic captures silence)
+    if (process.platform === 'darwin') {
+      let status = systemPreferences.getMediaAccessStatus('microphone');
+      if (status !== 'granted') {
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        if (!granted) {
+          dialog.showMessageBoxSync({
+            type: 'warning',
+            title: 'Microphone Permission Required',
+            message: 'macOS is blocking microphone access.',
+            detail: 'Because permission was previously denied, macOS will only feed pure silence to the app. \n\nWe will now open System Settings. Please toggle the switch ON for your terminal/Electron app, then restart this app.',
+            buttons: ['Open System Settings']
+          });
+          const { exec } = require('child_process');
+          exec('open "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"');
+        }
+      }
+    }
+    createWindow();
+  });
+}
 
 app.on('window-all-closed', () => {
   globalShortcut.unregisterAll();
@@ -383,26 +654,26 @@ ipcMain.handle('copy-image-to-clipboard', async (event, dataUrl) => {
   }
 });
 
-// Add this IPC handler in your main process
+// Take screenshot and copy to clipboard using desktopCapturer
 ipcMain.handle('take-screenshot', async () => {
   try {
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
-      thumbnailSize: { width: 1920, height: 1080 } // Adjust as needed
+      thumbnailSize: { width: 1920, height: 1080 }
     });
 
     if (sources && sources.length > 0) {
-      // Get the primary display
-      const primarySource = sources.find(source => source.name === 'Entire screen' || source.name === 'Screen 1') || sources[0];
-      
+      const primarySource = sources.find(source =>
+        source.name === 'Entire screen' || source.name === 'Screen 1'
+      ) || sources[0];
+
       if (primarySource && primarySource.thumbnail) {
-        // Convert the thumbnail to PNG and copy to clipboard
         const image = nativeImage.createFromDataURL(primarySource.thumbnail.toDataURL());
         clipboard.writeImage(image);
         return true;
       }
     }
-    
+
     throw new Error('No screen source found');
   } catch (error) {
     console.error('Error taking screenshot:', error);
