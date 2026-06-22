@@ -164,7 +164,7 @@ try {
   
   // Set default model if not specified
   if (!config.model) {
-    config.model = 'openai/gpt-oss-120b';
+    config.model = 'llama-3.3-70b-versatile';
     console.log('Model not specified in config, using default:', config.model);
   }
 } catch (err) {
@@ -281,20 +281,18 @@ async function processTextPrompt(text) {
 
     let resultContent;
     try {
-      const data = await httpPost(`https://api.groq.com/openai/v1/chat/completions`, {
-        model: config.model || 'openai/gpt-oss-120b',
+      const data = await httpPost(config.groqApiUrl || 'https://api.groq.com/openai/v1/chat/completions', {
+        model: config.model || 'llama-3.3-70b-versatile',
         messages: ollamaMessages,
-        temperature: 1,
-        max_completion_tokens: 8192,
-        top_p: 1,
-        reasoning_effort: "medium",
+        temperature: config.temperature ?? 0.7,
+        max_tokens: config.maxTokens ?? 1024,
         stream: false
       }, headers);
       resultContent = data.choices?.[0]?.message?.content || 'No response from model.';
     } catch (err) {
       console.warn('Groq API request failed, falling back to Ollama:', err.message);
       const fallbackData = await httpPost(`${config.ollamaBaseUrl || 'http://localhost:11434'}/api/chat`, {
-        model: 'llama3',
+        model: config.fallbackModel || 'llama3',
         messages: ollamaMessages,
         stream: false
       });
@@ -519,13 +517,11 @@ function registerIpcHandlers() {
       
       try {
         let fullResponse = '';
-        await httpStream(`https://api.groq.com/openai/v1/chat/completions`, {
-          model: config.model || 'openai/gpt-oss-120b',
+        await httpStream(config.groqApiUrl || 'https://api.groq.com/openai/v1/chat/completions', {
+          model: config.model || 'llama-3.3-70b-versatile',
           messages: payloadMessages,
-          temperature: 1,
-          max_completion_tokens: 8192,
-          top_p: 1,
-          reasoning_effort: "medium",
+          temperature: config.temperature ?? 0.7,
+          max_tokens: config.maxTokens ?? 1024,
           stream: true
         }, headers, (chunk) => {
           fullResponse += chunk;
@@ -538,7 +534,7 @@ function registerIpcHandlers() {
         
         let fullResponse = '';
         await httpStream(`${config.ollamaBaseUrl || 'http://localhost:11434'}/api/chat`, {
-          model: 'llama3',
+          model: config.fallbackModel || 'llama3',
           messages: payloadMessages,
           stream: true
         }, {}, (chunk) => {
@@ -565,10 +561,10 @@ function registerIpcHandlers() {
 
       const form = new FormData();
       form.append('file', buffer, { filename: 'audio.webm', contentType: 'audio/webm' });
-      form.append('model', 'whisper-large-v3-turbo');
+      form.append('model', config.audioModel || 'whisper-large-v3-turbo');
       form.append('response_format', 'json');
 
-      const response = await nodeFetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      const response = await nodeFetch(config.groqAudioApiUrl || 'https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${config.groqApiKey}`,

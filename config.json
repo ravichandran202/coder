@@ -1,7 +1,13 @@
 {
-  "groqApiKey": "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",
+  "groqApiKey": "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",
   "ollamaBaseUrl": "http://localhost:11434",
-  "model": "openai/gpt-oss-120b",
+  "model": "llama-3.3-70b-versatile",
+  "fallbackModel": "llama3",
+  "groqApiUrl": "https://api.groq.com/openai/v1/chat/completions",
+  "groqAudioApiUrl": "https://api.groq.com/openai/v1/audio/transcriptions",
+  "audioModel": "whisper-large-v3-turbo",
+  "temperature": 0.7,
+  "maxTokens": 1024,
   "urls": {
     "openai": "https://chat.openai.com",
     "google": "https://www.google.com"
