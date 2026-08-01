@@ -1,66 +1,110 @@
-# OA Coder Pro (AI-Powered Assistant)
+# OA Coder Pro (AI-Powered Overlay Assistant)
 
-OA Coder Pro is an Electron-based, AI-powered desktop assistant designed to help you quickly analyze screenshots, answer coding questions, and transcribe voice inputs in real-time. It seamlessly integrates with Groq (for blazing-fast inference) and falls back to a local Ollama instance when needed.
+OA Coder Pro is a stealthy, Electron-based desktop assistant designed for real-time AI guidance, code analysis, voice transcription, and reference document viewing. It operates as a floating, non-activating macOS overlay panel with built-in screen capture protection and proctoring event neutralization.
 
-## Features
+---
 
-- **Voice to Text**: Press a shortcut to record your voice. The app uses Whisper via the Groq API to transcribe your speech into text almost instantly.
-- **AI Chat & Problem Solving**: Interact with an AI assistant that is aware of your custom system prompt (`system-prompt.md`) and your personal resume (`resume.md`). Perfect for practicing technical and behavioral interviews.
-- **Screenshot Assistant**: Quickly take a screenshot of your screen to copy it to your clipboard for quick sharing or context.
-- **Multi-Tab Interface**: 
-  - **Webview Tab**: Browse the web seamlessly within the app.
-  - **Files Tab**: Access and read local files stored in the `offline-content/` directory.
-  - **Chat Tab**: Engage with the AI assistant.
-- **Fallback Mechanism**: Primarily uses Groq API for lightning-fast responses, but automatically falls back to a local Ollama instance (running `llama3`) if Groq fails or the API key is missing.
-- **Chat Memory**: Your conversation history is saved locally in `chat-memory.json`.
-- **Global Keyboard Shortcuts**: Control the app from anywhere without breaking your flow.
+## Key Features
 
-## Prerequisites
+### 🛡️ Stealth & Screen Share Protection
+- **Screen Capture Protection**: Employs `setContentProtection(true)` to hide the application window completely from screen-sharing tools (Zoom, Microsoft Teams, Google Meet, Discord, and OBS).
+- **Protected DOM Dropdowns**: Replaces native OS `<select>` elements with custom HTML/CSS components so dropdown picker menus remain 100% invisible on screen shares.
 
-- **Node.js** (v16 or higher recommended)
-- **Ollama** (optional, but required if you want local AI fallback capabilities)
-- A **Groq API Key** for fast inference and voice transcription.
+### 🚫 Proctoring & Focus Neutralization (Zero Tab Switch Warnings)
+- **Non-Activating macOS Panel (`app.dock.hide()`)**: Runs as an un-docked floating accessory overlay.
+- **`showInactive()` Window Management**: Displays and allows interaction with the overlay without stealing OS focus from your underlying browser (Brave, Chrome, Safari, etc.).
+- **Event Suppression**: Neutralizes `window.onblur`, `document.onvisibilitychange`, `focusin`, `focusout`, `focus`, and `blur` events. `document.hasFocus()` is locked to `true` and `document.visibilityState` is locked to `'visible'`, preventing assessment portals from triggering tab switch warnings.
 
-## Setup & Configuration
+### 🖥️ Dynamic Display Pinning & Resized Geometry Preservation
+- **Active Monitor Anchor**: Automatically detects your mouse cursor location (`screen.getCursorScreenPoint()`) and anchors the overlay window onto your active monitor.
+- **Preserved Window Dimensions**: Preserves custom resized width and height without expanding back to full screen when taking screenshots or toggling visibility.
+- **Responsive Layout**: Automatically suppresses multi-panel split view on smaller screens/windows (width ≤ 1000px) and presents clean, single full-width tabs.
 
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+### 🎙️ Real-Time Voice Transcription & Dual AI Engine
+- **Instant Whisper Transcription**: Press `Cmd+Shift+A` to record your microphone audio, transcribed instantly via Groq's Whisper API (`whisper-large-v3-turbo`).
+- **Groq API + Ollama Fallback**: Powered by Groq (`llama-3.3-70b-versatile`) for sub-second responses, with automatic fallback to a local Ollama instance (`llama3`) if offline.
+- **Context-Aware Persona**: Reads your custom system prompt (`system-prompt.md`) and personal background (`resume.md`).
 
-2. **Configure your API keys:**
-   Open `config.json` in the root directory and ensure it has your API keys and models configured:
-   ```json
-   {
-     "groqApiKey": "YOUR_GROQ_API_KEY",
-     "ollamaBaseUrl": "http://localhost:11434",
-     "model": "openai/gpt-oss-120b"
-   }
-   ```
+---
 
-3. **Customize the AI (Optional):**
-   - Edit `system-prompt.md` to change the AI's core instructions and behavior.
-   - Edit `resume.md` to provide the AI with your personal background context.
-   - Place any reference files (code, text, images) in the `offline-content/` folder to access them within the app's Files tab.
+## Multi-Tab Interface
+
+The app features 3 distinct quick-access panels:
+
+| Tab | Name | Description |
+|---|---|---|
+| **T1** | **Webview** | Embedded browser tab supporting AI services (OpenAI, DeepSeek, Google AI, Claude, Perplexity). |
+| **T2** | **Static Files** | Offline document & HTML viewer for reference files stored in `offline-content/`. |
+| **T3** | **Chat** | Local AI Chat interface with Markdown rendering and persistent chat memory (`chat-memory.json`). |
+
+---
+
+## Keyboard Shortcuts
+
+Control the assistant globally without breaking your coding or browsing flow:
+
+| Shortcut | Action |
+|---|---|
+| **`Cmd + Shift + W`** (or `Ctrl+Shift+W`) | Toggle Show/Hide application window on active monitor. |
+| **`Cmd + Shift + 1`** (or `Ctrl+Shift+1`) | Cycle view modes: **All 3 Split View** → **T1 Only** → **T2 Only** → **T3 Only** → **All 3**. |
+| **`Cmd + Shift + {`** (or `Cmd+Shift+[`) | Move / Nudge window **Left** by 50px. |
+| **`Cmd + Shift + }`** (or `Cmd+Shift+]`) | Move / Nudge window **Right** by 50px. |
+| **`Cmd + Shift + A`** (or `Ctrl+Shift+A`) | Toggle Voice Recording & Mic Transcription. |
+| **`Cmd + Shift + S`** (or `Ctrl+Shift+S`) | Take full desktop screenshot & copy image to clipboard. |
+| **`Cmd + Shift + P`** (or `Ctrl+Shift+P`) | Toggle side panels container. |
+| **`Cmd + Shift + R`** (or `Ctrl+Shift+R`) | Reset current process / clear AI chat. |
+
+---
+
+## Setup & Installation
+
+### 1. Prerequisites
+- **Node.js** (v16 or higher)
+- **Groq API Key** (for fast inference & voice transcription)
+- **Ollama** *(Optional: for offline local AI fallback)*
+
+### 2. Install Dependencies
+```bash
+npm install
+```
+
+### 3. Configuration
+Edit `config.json` in the root directory with your API keys and preferred models:
+
+```json
+{
+  "groqApiKey": "YOUR_GROQ_API_KEY_HERE",
+  "groqApiUrl": "https://api.groq.com/openai/v1/chat/completions",
+  "groqAudioApiUrl": "https://api.groq.com/openai/v1/audio/transcriptions",
+  "model": "llama-3.3-70b-versatile",
+  "audioModel": "whisper-large-v3-turbo",
+  "ollamaBaseUrl": "http://localhost:11434",
+  "fallbackModel": "llama3"
+}
+```
+
+### 4. Personalize AI Persona (Optional)
+- Edit `system-prompt.md` to customize core AI system instructions.
+- Edit `resume.md` to add your experience, skills, and resume details.
+- Add local `.html`, `.txt`, `.js`, or `.md` reference files to `offline-content/` to access them in the **T2 (Files)** tab.
+
+---
 
 ## How to Run
 
-Start the application using npm:
+Launch the desktop application:
 
 ```bash
 npm start
 ```
-*(Or use `npm run dev` to start Electron in development mode.)*
 
-## Keyboard Shortcuts
+For development mode:
+```bash
+npm run dev
+```
 
-The app runs silently in the background and can be triggered via these global shortcuts:
+---
 
-- `Cmd+Shift+A` (or `Ctrl+Shift+A`): Toggle Voice Recording / Mic.
-- `Cmd+Shift+S` (or `Ctrl+Shift+S`): Take a screenshot and copy to clipboard.
-- `Cmd+Shift+W` (or `Ctrl+Shift+W`): Show or hide the main application window.
-- `Cmd+Shift+P` (or `Ctrl+Shift+P`): Toggle side panels.
-- `Cmd+Shift+R` (or `Ctrl+Shift+R`): Reset the current process / Clear AI results.
-- `Cmd+Shift+1`: Switch to Webview Tab.
-- `Cmd+Shift+2`: Switch to Files Tab.
-- `Cmd+Shift+3`: Switch to Chat Tab.
+## License
+
+MIT License. Designed for personal productivity and AI pair programming.

@@ -99,6 +99,79 @@
       border-radius: 4px;
     }
     
+    /* Custom protected dropdown styling (prevents system popover in screen share) */
+    .custom-select-wrapper {
+      position: relative;
+      flex: 1;
+    }
+    .custom-select-trigger {
+      background: rgba(255,255,255,0.05);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer !important;
+      user-select: none;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+    .custom-select-trigger:hover {
+      background: rgba(255,255,255,0.12);
+      border-color: rgba(255,255,255,0.4);
+    }
+    .custom-select-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer !important;
+    }
+    .custom-select-arrow {
+      font-size: 9px;
+      margin-left: 6px;
+      opacity: 0.7;
+      cursor: pointer !important;
+    }
+    .custom-select-options {
+      position: absolute;
+      bottom: 100%;
+      left: 0;
+      right: 0;
+      margin-bottom: 4px;
+      background: rgba(30, 30, 30, 0.98);
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      z-index: 10000;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+      display: none;
+    }
+    .custom-select-options.open {
+      display: block;
+    }
+    .custom-select-option {
+      padding: 8px 10px;
+      font-size: 12px;
+      color: #ddd;
+      cursor: pointer !important;
+      transition: background 0.15s ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .custom-select-option:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+    }
+    .custom-select-option.selected {
+      background: rgba(0, 122, 255, 0.35);
+      color: #64b5f6;
+      font-weight: bold;
+    }
+    
     #response-box::-webkit-scrollbar-thumb {
       background: rgba(255,255,255,0.3);
       border-radius: 4px;
@@ -170,6 +243,17 @@
     
     .panel:last-child {
       border-right: none;
+    }
+    
+    @media (max-width: 900px) {
+      #panels-container.visible {
+        flex-direction: column;
+      }
+      .panel {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid rgba(255,255,255,0.1);
+      }
     }
     
     .panel-header {
@@ -422,7 +506,6 @@
     
     /* Conversation Panel Styles */
     .chat-panel {
-      display: flex;
       flex-direction: column;
     }
     .chat-messages {
@@ -537,9 +620,10 @@
 
   <!-- Tab Controls -->
   <div class="layout-controls">
-    <button class="layout-btn" onclick="showTab(1)" title="Webview (Ctrl+Shift+1)">Webview</button>
-    <button class="layout-btn" onclick="showTab(2)" title="Files (Ctrl+Shift+2)">Files</button>
-    <button class="layout-btn" onclick="showTab(3)" title="Chat (Ctrl+Shift+3)">Chat</button>
+    <button class="layout-btn" onclick="cycleTabMode()" title="Toggle View (Ctrl+Shift+1)">Toggle View</button>
+    <button class="layout-btn" onclick="showTab(1)" title="Show Only Webview (T1)">T1</button>
+    <button class="layout-btn" onclick="showTab(2)" title="Show Only Files (T2)">T2</button>
+    <button class="layout-btn" onclick="showTab(3)" title="Show Only Chat (T3)">T3</button>
   </div>
 
   <!-- New Panels -->
@@ -566,7 +650,7 @@
     </div>
     
     <!-- Panel 2: Static HTML File Viewer -->
-    <div id="files-panel" class="panel glass-panel">
+    <div id="files-panel" class="panel glass-panel active">
       <div class="panel-header">Static HTML Files</div>
       <input type="text" id="files-search" placeholder="Search local HTML files...">
       <div id="files-list" style="height: 30%; border-bottom: 1px solid rgba(255,255,255,0.1);"></div>
@@ -576,7 +660,7 @@
     </div>
     
     <!-- Panel 3: Conversation (Parakeet style) -->
-    <div id="content-panel" class="panel glass-panel chat-panel">
+    <div id="content-panel" class="panel glass-panel chat-panel active">
       <div class="panel-header">Chat (Local Memory)</div>
       <div id="chat-messages" class="chat-messages">
         <!-- Chat bubbles appended here via JS -->
@@ -588,12 +672,20 @@
             <span id="mic-label">Press Cmd+Shift+A to start listening</span>
           </div>
           <div style="display: flex; gap: 10px; width: 100%;">
-            <select id="mic-select" style="flex: 1; background: rgba(255,255,255,0.05); color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; padding: 6px; font-size: 12px; outline: none;">
-              <option value="">Default Microphone</option>
-            </select>
-            <select id="speaker-select" style="flex: 1; background: rgba(255,255,255,0.05); color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; padding: 6px; font-size: 12px; outline: none;">
-              <option value="">No Speaker Loopback (e.g. BlackHole)</option>
-            </select>
+            <div class="custom-select-wrapper" id="mic-wrapper">
+              <div id="mic-trigger" class="custom-select-trigger">
+                <span class="custom-select-text" id="mic-select-text">Default Microphone</span>
+                <span class="custom-select-arrow">▼</span>
+              </div>
+              <div id="mic-dropdown" class="custom-select-options"></div>
+            </div>
+            <div class="custom-select-wrapper" id="speaker-wrapper">
+              <div id="speaker-trigger" class="custom-select-trigger">
+                <span class="custom-select-text" id="speaker-select-text">No Speaker Loopback (e.g. BlackHole)</span>
+                <span class="custom-select-arrow">▼</span>
+              </div>
+              <div id="speaker-dropdown" class="custom-select-options"></div>
+            </div>
           </div>
         </div>
         <div class="chat-input-row">
@@ -606,6 +698,57 @@
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/fuse.js@6.6.2/dist/fuse.min.js"></script>
   <script>
+    // Neutralize and prevent focus, blur, focusin, focusout, and visibilitychange events
+    (function suppressFocusEvents() {
+      const targetEvents = ['focus', 'blur', 'focusin', 'focusout', 'visibilitychange'];
+
+      try {
+        Object.defineProperty(document, 'hasFocus', {
+          value: () => true,
+          writable: true,
+          configurable: true
+        });
+      } catch (e) {}
+
+      try {
+        Object.defineProperty(document, 'visibilityState', {
+          get: () => 'visible',
+          configurable: true
+        });
+        Object.defineProperty(document, 'hidden', {
+          get: () => false,
+          configurable: true
+        });
+      } catch (e) {}
+
+      const origWinAdd = window.addEventListener;
+      window.addEventListener = function(type, listener, options) {
+        if (targetEvents.includes(String(type).toLowerCase())) {
+          return;
+        }
+        return origWinAdd.call(this, type, listener, options);
+      };
+
+      const origDocAdd = document.addEventListener;
+      document.addEventListener = function(type, listener, options) {
+        if (targetEvents.includes(String(type).toLowerCase())) {
+          return;
+        }
+        return origDocAdd.call(this, type, listener, options);
+      };
+
+      targetEvents.forEach(evt => {
+        window.addEventListener(evt, (e) => {
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+        }, true);
+        document.addEventListener(evt, (e) => {
+          e.stopImmediatePropagation();
+          e.stopPropagation();
+        }, true);
+      });
+    })();
+
     const { ipcRenderer } = require('electron');
     
     marked.setOptions({
@@ -660,6 +803,42 @@
       }
     };
     
+    let tabCycleState = 0; // 0 = All 3 Panels (Default on Large Screen), 1 = Only Web, 2 = Only Static, 3 = Only Chat
+
+    const cycleTabMode = () => {
+      const isSmallScreen = window.innerWidth <= 1000;
+      const webviewPanel = document.getElementById('webview-panel');
+      const filesPanel = document.getElementById('files-panel');
+      const chatPanel = document.getElementById('content-panel');
+
+      if (isSmallScreen) {
+        // On smaller screens, NEVER show split screen! Cycle only single tabs: T1 -> T2 -> T3 -> T1
+        if (tabCycleState === 1) {
+          showTab(2);
+        } else if (tabCycleState === 2) {
+          showTab(3);
+        } else {
+          showTab(1);
+        }
+        return;
+      }
+
+      // Large screens: Cycle All 3 -> T1 -> T2 -> T3 -> All 3
+      if (tabCycleState === 0) {
+        showTab(1);
+      } else if (tabCycleState === 1) {
+        showTab(2);
+      } else if (tabCycleState === 2) {
+        showTab(3);
+      } else {
+        // Reset to All 3 (Split screen) on large screens
+        tabCycleState = 0;
+        if (webviewPanel) webviewPanel.classList.add('active');
+        if (filesPanel) filesPanel.classList.add('active');
+        if (chatPanel) chatPanel.classList.add('active');
+      }
+    };
+
     // Tab management function
     const showTab = (tabIndex) => {
       const panels = [
@@ -678,8 +857,20 @@
         }
       });
       currentTab = tabIndex;
-      // console.log(`Switched to tab: ${tabIndex}`);
+      tabCycleState = tabIndex;
     };
+
+    function checkResponsiveView() {
+      if (window.innerWidth <= 1000) {
+        // If split screen mode is active on a smaller screen, immediately collapse into T1 single tab
+        if (tabCycleState === 0) {
+          showTab(1);
+        }
+      }
+    }
+
+    window.addEventListener('resize', checkResponsiveView);
+    document.addEventListener('DOMContentLoaded', checkResponsiveView);
     
     // Webview functions
     const loadWebview = (url) => {
@@ -827,6 +1018,10 @@
         showTab(tabIndex);
       },
 
+      'cycle-tab-mode': () => {
+        cycleTabMode();
+      },
+
       // Screenshot handler
       'take-screenshot': () => {
         takeScreenshot();
@@ -856,24 +1051,24 @@
         return;
       }
 
-      // Ctrl+Shift+1: Tab 1
-      if (e.ctrlKey && e.shiftKey && e.key === '1') {
+      // Ctrl+Shift+1/2/3: Toggle View Cycle
+      if (e.ctrlKey && e.shiftKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
         e.preventDefault();
-        showTab(1);
+        cycleTabMode();
       }
       
-      // Ctrl+Shift+2: Tab 2
-      if (e.ctrlKey && e.shiftKey && e.key === '2') {
+      // Cmd+Shift+{ or Cmd+Shift+[: Move window left by 50px
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === '{' || e.key === '[')) {
         e.preventDefault();
-        showTab(2);
+        ipcRenderer.invoke('move-window-left', 50);
       }
-      
-      // Ctrl+Shift+3: Tab 3
-      if (e.ctrlKey && e.shiftKey && e.key === '3') {
+
+      // Cmd+Shift+} or Cmd+Shift+]: Move window right by 50px
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === '}' || e.key === ']')) {
         e.preventDefault();
-        showTab(3);
+        ipcRenderer.invoke('move-window-right', 50);
       }
-      
+
       // Shift+Cmd+< or Shift+Ctrl+<: Move section left
       if ((e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === '<') || 
           (e.shiftKey && (e.metaKey || e.ctrlKey) && e.key === ',') ) {
@@ -941,43 +1136,106 @@
     const micLabel = document.getElementById('mic-label');
     const transcriptionArea = document.getElementById('transcription-area');
     const chatSendBtn = document.getElementById('chat-send-btn');
-    const micSelect = document.getElementById('mic-select');
-    const speakerSelect = document.getElementById('speaker-select');
 
-    // Restore saved selections
-    micSelect.value = localStorage.getItem('selectedMic') || '';
-    speakerSelect.value = localStorage.getItem('selectedSpeaker') || '';
+    class CustomSelect {
+      constructor(triggerId, dropdownId, textId, defaultLabel, storageKey) {
+        this.trigger = document.getElementById(triggerId);
+        this.dropdown = document.getElementById(dropdownId);
+        this.textSpan = document.getElementById(textId);
+        this.defaultLabel = defaultLabel;
+        this.storageKey = storageKey;
+        this.options = [];
+        this._value = localStorage.getItem(storageKey) || '';
+        this.changeListeners = [];
 
-    micSelect.addEventListener('change', () => localStorage.setItem('selectedMic', micSelect.value));
-    speakerSelect.addEventListener('change', () => localStorage.setItem('selectedSpeaker', speakerSelect.value));
+        this.trigger.addEventListener('click', (e) => {
+          e.stopPropagation();
+          document.querySelectorAll('.custom-select-options.open').forEach(el => {
+            if (el !== this.dropdown) el.classList.remove('open');
+          });
+          this.dropdown.classList.toggle('open');
+        });
+
+        document.addEventListener('click', () => {
+          this.dropdown.classList.remove('open');
+        });
+      }
+
+      get value() {
+        return this._value;
+      }
+
+      set value(val) {
+        this._value = val;
+        const found = this.options.find(o => o.value === val);
+        if (found) {
+          this.textSpan.textContent = found.label;
+        } else {
+          this.textSpan.textContent = this.defaultLabel;
+          this._value = '';
+        }
+        this.renderOptions();
+      }
+
+      setOptions(optionsList) {
+        this.options = optionsList;
+        const savedVal = localStorage.getItem(this.storageKey) || '';
+        const found = this.options.find(o => o.value === savedVal);
+        if (found) {
+          this._value = savedVal;
+          this.textSpan.textContent = found.label;
+        } else {
+          this._value = this.options[0]?.value || '';
+          this.textSpan.textContent = this.options[0]?.label || this.defaultLabel;
+        }
+        this.renderOptions();
+      }
+
+      renderOptions() {
+        this.dropdown.innerHTML = '';
+        this.options.forEach(opt => {
+          const item = document.createElement('div');
+          item.className = 'custom-select-option' + (opt.value === this._value ? ' selected' : '');
+          item.textContent = opt.label;
+          item.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._value = opt.value;
+            this.textSpan.textContent = opt.label;
+            if (this.storageKey) localStorage.setItem(this.storageKey, this._value);
+            this.dropdown.classList.remove('open');
+            this.renderOptions();
+            this.changeListeners.forEach(cb => cb(this._value));
+          });
+          this.dropdown.appendChild(item);
+        });
+      }
+
+      addEventListener(event, callback) {
+        if (event === 'change') {
+          this.changeListeners.push(callback);
+        }
+      }
+    }
+
+    const micSelect = new CustomSelect('mic-trigger', 'mic-dropdown', 'mic-select-text', 'Default Microphone', 'selectedMic');
+    const speakerSelect = new CustomSelect('speaker-trigger', 'speaker-dropdown', 'speaker-select-text', 'No Speaker Loopback (e.g. BlackHole)', 'selectedSpeaker');
 
     async function populateDevices() {
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
         const audioInputs = devices.filter(d => d.kind === 'audioinput');
         
-        const currentMic = localStorage.getItem('selectedMic') || '';
-        const currentSpeaker = localStorage.getItem('selectedSpeaker') || '';
+        const micOptions = [{ value: '', label: 'Default Microphone' }];
+        const speakerOptions = [{ value: '', label: 'No Speaker Loopback (e.g. BlackHole)' }];
 
-        micSelect.innerHTML = '<option value="">Default Microphone</option>';
-        speakerSelect.innerHTML = '<option value="">No Speaker Loopback (e.g. BlackHole)</option>';
-        
-        audioInputs.forEach(device => {
-          const label = device.label || `Microphone ${micSelect.length}`;
-          
-          const option1 = document.createElement('option');
-          option1.value = device.deviceId;
-          option1.text = label;
-          micSelect.appendChild(option1);
-          
-          const option2 = document.createElement('option');
-          option2.value = device.deviceId;
-          option2.text = label;
-          speakerSelect.appendChild(option2);
+        audioInputs.forEach((device, index) => {
+          const label = device.label || `Microphone ${index + 1}`;
+          micOptions.push({ value: device.deviceId, label });
+          speakerOptions.push({ value: device.deviceId, label });
         });
 
-        if (currentMic) micSelect.value = currentMic;
-        if (currentSpeaker) speakerSelect.value = currentSpeaker;
+        micSelect.setOptions(micOptions);
+        speakerSelect.setOptions(speakerOptions);
       } catch (err) {
         console.error('Error populating audio devices:', err);
       }

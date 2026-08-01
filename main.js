@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, dialog, desktopCapturer, nativeImage, clipboard, systemPreferences } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, desktopCapturer, nativeImage, clipboard, systemPreferences, screen } = require('electron');
 const path = require('path');
 const screenshot = require('screenshot-desktop');
 const fs = require('fs').promises;
@@ -197,12 +197,60 @@ function hideInstruction() {
   }
 }
 
+function moveWindowLeft(step = 50) {
+  if (!mainWindow) return;
+  try {
+    const bounds = mainWindow.getBounds();
+    bounds.x -= step;
+    mainWindow.setBounds(bounds);
+  } catch (err) {
+    console.error('Error moving window left:', err);
+  }
+}
+
+function moveWindowRight(step = 50) {
+  if (!mainWindow) return;
+  try {
+    const bounds = mainWindow.getBounds();
+    bounds.x += step;
+    mainWindow.setBounds(bounds);
+  } catch (err) {
+    console.error('Error moving window right:', err);
+  }
+}
+
+function positionOnActiveDisplay() {
+  if (!mainWindow) return;
+  try {
+    const cursorPoint = screen.getCursorScreenPoint();
+    const activeDisplay = screen.getDisplayNearestPoint(cursorPoint);
+    const { x: displayX, y: displayY, width: displayW, height: displayH } = activeDisplay.bounds;
+
+    const currentBounds = mainWindow.getBounds();
+    const winW = currentBounds.width;
+    const winH = currentBounds.height;
+
+    const isInsideActiveDisplay = (
+      currentBounds.x >= displayX &&
+      currentBounds.y >= displayY &&
+      (currentBounds.x + winW) <= (displayX + displayW) &&
+      (currentBounds.y + winH) <= (displayH + displayH)
+    );
+
+    if (!isInsideActiveDisplay) {
+      const newX = displayX + Math.max(0, Math.floor((displayW - winW) / 2));
+      const newY = displayY + Math.max(0, Math.floor((displayH - winH) / 2));
+      mainWindow.setBounds({ x: newX, y: newY, width: winW, height: winH });
+    }
+  } catch (err) {
+    console.error('Error positioning window on active display:', err);
+  }
+}
+
 async function captureScreenshotToClipboard() {
   try {
     hideInstruction();
     mainWindow.hide();
-    mainWindow.setVisibleOnAllWorkspaces(false);
-    mainWindow.setAlwaysOnTop(false);
     await new Promise(res => setTimeout(res, 200));
 
     const timestamp = Date.now();
@@ -213,14 +261,16 @@ async function captureScreenshotToClipboard() {
     const img = nativeImage.createFromPath(imagePath);
     clipboard.writeImage(img);
 
-    mainWindow.show();
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    positionOnActiveDisplay();
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    mainWindow.showInactive();
     mainWindow.webContents.send('screenshot-copied');
   } catch (err) {
-    mainWindow.show();
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    positionOnActiveDisplay();
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    mainWindow.showInactive();
     if (mainWindow.webContents) {
       mainWindow.webContents.send('error', err.message);
     }
@@ -228,7 +278,11 @@ async function captureScreenshotToClipboard() {
 }
 
 function showMainWindow() {
-  mainWindow.show();
+  if (!mainWindow) return;
+  positionOnActiveDisplay();
+  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+  mainWindow.showInactive();
   if (stage == 2)
     mainWindow.webContents.send('show-app');
   else
@@ -237,6 +291,7 @@ function showMainWindow() {
 }
 
 function hideMainWindow() {
+  if (!mainWindow) return;
   mainWindow.webContents.send('hide-app');
   mainWindow.hide();
   showWindow = false;
@@ -387,7 +442,7 @@ function createWindow() {
     alwaysOnTop: true,
     paintWhenInitiallyHidden: true,
     contentProtection: true,
-    type: 'toolbar',
+    type: 'panel',
     backgroundColor: '#00000000',
     show: false,
   });
@@ -406,11 +461,13 @@ function createWindow() {
 
   mainWindow.loadFile('index.html');
   mainWindow.setContentProtection(true);
-  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    positionOnActiveDisplay();
+    mainWindow.showInactive();
+    showWindow = true;
   });
 
   // IPC handlers are registered in registerIpcHandlers() outside createWindow
@@ -423,7 +480,10 @@ function createWindow() {
 
   // Cmd+Shift+A => Toggle mic recording in renderer
   globalShortcut.register('CommandOrControl+Shift+A', () => {
-    if (mainWindow?.webContents) {
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) {
+        showMainWindow();
+      }
       mainWindow.webContents.send('show-tab', 3);
       mainWindow.webContents.send('toggle-mic');
     }
@@ -436,10 +496,12 @@ function createWindow() {
 
   // Ctrl+Shift+W => Hide app
   globalShortcut.register('CommandOrControl+Shift+W', () => {
-    if (showWindow) {
-      hideMainWindow();
-    } else {
-      showMainWindow();
+    if (mainWindow) {
+      if (mainWindow.isVisible()) {
+        hideMainWindow();
+      } else {
+        showMainWindow();
+      }
     }
   });
      
@@ -447,36 +509,56 @@ function createWindow() {
   
   // Ctrl+Shift+P => Toggle panels (new feature)
   globalShortcut.register('CommandOrControl+Shift+P', () => {
-    mainWindow.webContents.send('toggle-panels');
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) {
+        showMainWindow();
+      }
+      mainWindow.webContents.send('toggle-panels');
+    }
   });
 
-  // NEW SHORTCUTS: Tab management
-  
-  // Ctrl+Shift+1 => Tab 1 (Webview)
+  // SHORTCUT: Tab mode cycle (Both -> Only Web -> Only Static -> Both)
   globalShortcut.register('CommandOrControl+Shift+1', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('show-tab', 1);
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) showMainWindow();
+      mainWindow.webContents.send('cycle-tab-mode');
     }
   });
 
-  // Ctrl+Shift+2 => Tab 2 (Files)
   globalShortcut.register('CommandOrControl+Shift+2', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('show-tab', 2);
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) showMainWindow();
+      mainWindow.webContents.send('cycle-tab-mode');
     }
   });
 
-  // Ctrl+Shift+3 => Tab 3 (Chat)
   globalShortcut.register('CommandOrControl+Shift+3', () => {
-    if (mainWindow?.webContents) {
-      mainWindow.webContents.send('show-tab', 3);
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) showMainWindow();
+      mainWindow.webContents.send('cycle-tab-mode');
     }
+  });
+
+  // Cmd+Shift+{ => Move window left by 50px
+  ['CommandOrControl+Shift+[', 'CommandOrControl+Shift+{'].forEach(shortcut => {
+    try {
+      globalShortcut.register(shortcut, () => moveWindowLeft(50));
+    } catch (e) {}
+  });
+
+  // Cmd+Shift+} => Move window right by 50px
+  ['CommandOrControl+Shift+]', 'CommandOrControl+Shift+}'].forEach(shortcut => {
+    try {
+      globalShortcut.register(shortcut, () => moveWindowRight(50));
+    } catch (e) {}
   });
 }
 
 // Register IPC handlers once, outside createWindow, to prevent
 // "handler already registered" errors on macOS re-activate.
 function registerIpcHandlers() {
+  ipcMain.handle('move-window-left', (event, step = 50) => moveWindowLeft(step));
+  ipcMain.handle('move-window-right', (event, step = 50) => moveWindowRight(step));
   ipcMain.handle('get-local-files', getLocalFiles);
   ipcMain.handle('read-file-content', (event, filePath) => readFileContent(filePath));
   ipcMain.handle('send-text-to-ollama', async (event, text) => {
@@ -602,6 +684,11 @@ registerIpcHandlers();
 // Only proceed if we got the single-instance lock.
 if (gotTheLock) {
   app.whenReady().then(async () => {
+    // Hide dock icon on macOS so app behaves as a true overlay utility without space/app switching
+    if (process.platform === 'darwin' && app.dock) {
+      app.dock.hide();
+    }
+
     // Request OS-level microphone permission on macOS (otherwise mic captures silence)
     if (process.platform === 'darwin') {
       let status = systemPreferences.getMediaAccessStatus('microphone');
